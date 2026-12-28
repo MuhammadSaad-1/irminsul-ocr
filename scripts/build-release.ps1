@@ -61,7 +61,7 @@ $hookPath = Join-Path $workDirectory 'ReleaseVersion.targets'
 "@ | Set-Content -LiteralPath $hookPath -Encoding UTF8
 
 Write-Host "Building Windows x64 release $Version"
-& $MSBuildPath (Join-Path $projectDirectory 'InventoryKamera.csproj') '/restore' '/t:Rebuild' '/nologo' '/verbosity:minimal' "/p:Configuration=Release" '/p:Platform=x64' "/p:OutputPath=$binaryDirectory\" "/p:CustomBeforeMicrosoftCSharpTargets=$hookPath" '/p:DebugSymbols=false' '/p:DebugType=None' '/nodeReuse:false'
+& $MSBuildPath (Join-Path $projectDirectory 'InventoryKamera.csproj') '/restore' '/t:Rebuild' '/nologo' '/verbosity:minimal' "/p:Configuration=Release" '/p:Platform=x64' "/p:OutputPath=$binaryDirectory\\" "/p:CustomBeforeMicrosoftCSharpTargets=$hookPath" '/p:DebugSymbols=false' '/p:DebugType=None' '/nodeReuse:false'
 if ($LASTEXITCODE -ne 0) { throw "Release x64 build failed with exit code $LASTEXITCODE." }
 
 # Copy only distributable build products, never local settings, game data, logs,
@@ -73,6 +73,8 @@ foreach ($directory in @('x64', 'tessdata')) {
     Copy-Item -LiteralPath (Join-Path $binaryDirectory $directory) -Destination $packageDirectory -Recurse
 }
 Copy-Item -LiteralPath (Join-Path $repositoryRoot 'LICENSE') -Destination $packageDirectory
+Copy-Item -LiteralPath (Join-Path $repositoryRoot 'LICENSE-UPSTREAM-MIT') -Destination $packageDirectory
+Copy-Item -LiteralPath (Join-Path $repositoryRoot 'NOTICE') -Destination $packageDirectory
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'distribution\README-FIRST.txt') -Destination $packageDirectory
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'distribution\Start Inventory Kamera.cmd') -Destination $packageDirectory
 $supportDirectory = Join-Path $packageDirectory 'support'
@@ -145,7 +147,7 @@ $requiredFiles = @(
     'x64\tesseract50.dll', 'x64\leptonica-1.82.0.dll',
     'tessdata\genshin_best_eng.traineddata', 'tessdata\genshin_fast_09_04_21.traineddata',
     'Start Inventory Kamera.cmd', 'support\Start-InventoryKamera.ps1',
-    'support\vc_redist.x64.exe', 'support\runtime-version.txt', 'LICENSE', 'README-FIRST.txt'
+    'support\vc_redist.x64.exe', 'support\runtime-version.txt', 'LICENSE', 'LICENSE-UPSTREAM-MIT', 'NOTICE', 'README-FIRST.txt'
 )
 foreach ($relativePath in $requiredFiles) {
     $file = Get-Item -LiteralPath (Join-Path $packageDirectory $relativePath)

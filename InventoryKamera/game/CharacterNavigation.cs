@@ -45,7 +45,9 @@ namespace InventoryKamera
         private static int recoveries, evidenceCount;
         private static string lastProgressIdentity;
         private static Bitmap lastFrame;
+        private static bool fastDetailOpen;
         public static bool IsActive { get; private set; }
+        private static bool UseFastNavigation => Irminsul.IrminsulConfig.FastCharacterScan && input is NativeCharacterInput;
 
         public static void BeginScan(ICharacterNavigationInput navigationInput = null,
             Func<Bitmap, CharacterScreenRecognition> recognizer = null,
@@ -56,6 +58,7 @@ namespace InventoryKamera
             readTolerant = tolerantRecognizer ?? CharacterScreenRecognizer.ReadTolerant;
             recoveries = evidenceCount = 0;
             lastProgressIdentity = null;
+            fastDetailOpen = false;
             lastFrame?.Dispose();
             lastFrame = null;
             IsActive = true;
@@ -65,6 +68,7 @@ namespace InventoryKamera
         public static void EndScan()
         {
             IsActive = false;
+            fastDetailOpen = false;
             input = new NativeCharacterInput();
             readScreen = CharacterScreenRecognizer.Read;
             readTolerant = CharacterScreenRecognizer.ReadTolerant;
@@ -83,6 +87,10 @@ namespace InventoryKamera
 
         public static CharacterScreenRecognition Require(CharacterScreenState expected, string context)
         {
+            if (UseFastNavigation)
+            {
+                return new CharacterScreenRecognition { State = expected, White = UiWhite.Neutral };
+            }
             return Verify(context, state => expected == CharacterScreenState.CharacterMenu
                 ? state.IsCharacterMenu : state.State == expected, "Expected " + expected + ".", expected);
         }
@@ -247,6 +255,16 @@ namespace InventoryKamera
 
         public static void CloseDetail(CharacterScreenState expectedDetail, string context)
         {
+            if (UseFastNavigation)
+            {
+                if (fastDetailOpen)
+                {
+                    input.PressKey(Navigation.escapeKey);
+                    Navigation.Wait(140);
+                    fastDetailOpen = false;
+                }
+                return;
+            }
             CharacterScreenState basePane = DetailBase(expectedDetail);
             var current = Verify(context + " before closing detail", state => state.State == expectedDetail || state.State == basePane,
                 "Expected the detail overlay or its base pane.", CharacterScreenState.CharacterMenu);
@@ -264,6 +282,20 @@ namespace InventoryKamera
         /// <summary>Returns the verified overlay, including the UI white of its captured frame.</summary>
         public static CharacterScreenRecognition ClickDetail(string context, double x, double y, CharacterScreenState expectedDetail)
         {
+            if (UseFastNavigation)
+            {
+                ValidateCoordinate(x, y);
+                if (fastDetailOpen)
+                {
+                    input.PressKey(Navigation.escapeKey);
+                    Navigation.Wait(110);
+                    fastDetailOpen = false;
+                }
+                input.Click(x, y);
+                Irminsul.IrminsulCharacterHelper.WaitForRightPaneSettle(130, 300);
+                fastDetailOpen = true;
+                return new CharacterScreenRecognition { State = expectedDetail, White = UiWhite.Neutral };
+            }
             CharacterScreenState basePane = DetailBase(expectedDetail);
             ValidateCoordinate(x, y);
             // The body always returns or throws by the second attempt.
@@ -289,6 +321,19 @@ namespace InventoryKamera
 
         public static void SelectPane(CharacterScreenState pane, double x, double y, string context)
         {
+            if (UseFastNavigation)
+            {
+                ValidateCoordinate(x, y);
+                if (fastDetailOpen)
+                {
+                    input.PressKey(Navigation.escapeKey);
+                    Navigation.Wait(110);
+                    fastDetailOpen = false;
+                }
+                input.Click(x, y);
+                Irminsul.IrminsulCharacterHelper.WaitForRightPaneSettle(140, 320);
+                return;
+            }
             ValidateCoordinate(x, y);
             // The body always returns or throws by the second attempt.
             for (int attempt = 1; attempt <= 2; attempt++)
@@ -308,6 +353,19 @@ namespace InventoryKamera
 
         public static void NextCharacter(double x, double y, string context)
         {
+            if (UseFastNavigation)
+            {
+                ValidateCoordinate(x, y);
+                if (fastDetailOpen)
+                {
+                    input.PressKey(Navigation.escapeKey);
+                    Navigation.Wait(110);
+                    fastDetailOpen = false;
+                }
+                input.Click(x, y);
+                Irminsul.IrminsulCharacterHelper.WaitForRightPaneSettle(150, 340);
+                return;
+            }
             var current = Require(CharacterScreenState.CharacterMenu, context + " before Next");
             if (IsDetail(current.State)) throw Failure(context, current, "A detail overlay must be closed before advancing the roster.");
             ValidateCoordinate(x, y);

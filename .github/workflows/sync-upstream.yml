@@ -1,0 +1,93 @@
+# Copyright (c) 2026 Muhammad Saad (Irminsul-Opt)
+# Licensed under the Apache License, Version 2.0. See LICENSE in the project root.
+
+name: Sync Upstream (rogerioth/Inventory_Kamera)
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  sync:
+    name: Check and merge latest upstream tag
+    runs-on: windows-2022
+    timeout-minutes: 30
+    outputs:
+      published_tag: ${{ steps.merge.outputs.published_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 0
+
+      - name: Fetch upstream tags and test clean merge
+        id: merge
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git config user.name "irminsul-ocr-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git remote add upstream https://github.com/rogerioth/Inventory_Kamera.git
+          git fetch upstream --tags
+
+          $latestTag = (git tag --list 'v*' --sort=-v:refname | Where-Object { $_ -match '^v[0-9]+\.[0-9]+\.[0-9]+$' } | Select-Object -First 1)
+          if (-not $latestTag) {
+            Write-Host "No upstream vX.Y.Z tags found."
+            exit 0
+          }
+          Write-Host "Latest upstream tag: $latestTag"
+
+          git merge-base --is-ancestor $latestTag HEAD
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "HEAD already contains upstream $latestTag. Nothing to sync."
+            exit 0
+          }
+
+          $mergeResult = git merge --no-edit $latestTag 2>&1
+          if ($LASTEXITCODE -ne 0) {
+            $conflicts = (git diff --name-only --diff-filter=U) -join "`n- "
+            git merge --abort
+            $title = "[Upstream Sync] Conflict merging rogerioth/Inventory_Kamera $latestTag"
+            $existing = gh issue list --repo $env:REPO --state open --search "$title in:title" --json number | ConvertFrom-Json
+            if (-not $existing -or $existing.Count -eq 0) {
+              $body = "Automated sync with ``rogerioth/Inventory_Kamera`` tag ``$latestTag`` hit merge conflicts and was safely aborted (no broken release published).`n`nConflicting files:`n- $conflicts"
+              gh issue create --repo $env:REPO --title $title --body $body
+            }
+            Write-Warning "Merge conflict detected; opened issue and stopped cleanly."
+            exit 0
+          }
+
+          # Run full CI build + upstream & Irminsul tests before pushing or tagging.
+          try {
+            & .\tests\run-ci.ps1
+          } catch {
+            $title = "[Upstream Sync] CI failed after merging rogerioth/Inventory_Kamera $latestTag"
+            $existing = gh issue list --repo $env:REPO --state open --search "$title in:title" --json number | ConvertFrom-Json
+            if (-not $existing -or $existing.Count -eq 0) {
+              $body = "Clean merge of ``$latestTag`` failed CI tests and was NOT pushed or released.`n`nError:`n``````$($_.Exception.Message)``````"
+              gh issue create --repo $env:REPO --title $title --body $body
+            }
+            throw
+          }
+
+          $newTag = "$latestTag-irminsul.1"
+          git push origin master
+          git tag -a $newTag -m "Sync upstream $latestTag into Irminsul-OCR"
+          git push origin $newTag
+          "published_tag=$newTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+  release:
+    needs: sync
+    if: needs.sync.outputs.published_tag != ''
+    uses: ./.github/workflows/irminsul-release.yml
+    with:
+      tag: ${{ needs.sync.outputs.published_tag }}
+    secrets: inherit

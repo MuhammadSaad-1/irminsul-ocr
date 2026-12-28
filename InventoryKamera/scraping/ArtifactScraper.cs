@@ -1,4 +1,4 @@
-﻿using Accord.Imaging;
+using Accord.Imaging;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -86,7 +86,8 @@ namespace InventoryKamera
 
 				Logger.Debug("Finished queuing page of artifacts. Scrolling...");
 
-				rowsQueued += rows;
+				int skippedRows = cols > 0 ? first / cols : 0;
+				rowsQueued += Math.Max(1, rows - skippedRows);
 
 				ScrollArtifactPage(page, rowsQueued, totalRows, rows);
 				++page;

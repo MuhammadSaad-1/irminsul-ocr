@@ -1,4 +1,4 @@
-﻿using Accord.Imaging;
+using Accord.Imaging;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -18,6 +18,7 @@ namespace InventoryKamera
 
 		private static readonly List<string> skippedIdentities = new List<string>();
 		private static readonly Dictionary<Character, int> retainedRosterPositions = new Dictionary<Character, int>();
+		internal static Action<Character> EquippedWeaponFallback { get; set; }
 		public static bool LastScanComplete { get; private set; }
 		public static int LastSkippedCount => skippedIdentities.Count;
 		public static IReadOnlyList<string> LastSkippedIdentities => skippedIdentities.AsReadOnly();
@@ -83,7 +84,14 @@ namespace InventoryKamera
 		{
 			BeginRosterCoverage();
 			var context = new RosterScanContext { Characters = Characters };
-			MeasureRosterCount(context);
+			if (!Irminsul.IrminsulConfig.FastCharacterScan)
+			{
+				MeasureRosterCount(context);
+			}
+			else
+			{
+				UserInterface.ReportScanProgress(ScanPhase.Characters, 0, null, "Scanning roster (fast mode)", totalIsProvisional: true);
+			}
 			UserInterface.ResetCharacterDisplay();
 			WalkCharacterRoster(context);
 			ReportRosterCoverage(context);
@@ -831,22 +839,25 @@ namespace InventoryKamera
 			Navigation.SelectCharacterConstellation();
 			character.Constellation = ScanConstellations(character);
 			Logger.Info("        {0}: constellation {1}", character.NameGOOD, character.Constellation);
-			Navigation.SystemWait(Navigation.Speed.Normal);
+			Navigation.SystemWait(Irminsul.IrminsulConfig.FastCharacterScan ? Navigation.Speed.Fast : Navigation.Speed.Normal);
 
 			// Scan Talents
 			Logger.Debug("    Scanning {0}'s talents...", character.NameGOOD);
 			Navigation.SelectCharacterTalents();
 			character.Talents = ScanTalents(character);
 			Logger.Debug("        {0}'s talents: {1}", character.NameGOOD, string.Join(", ", character.Talents.Select(kv => kv.Key + "=" + kv.Value).ToArray()));
-			Navigation.SystemWait(Navigation.Speed.Normal);
+			Navigation.SystemWait(Irminsul.IrminsulConfig.FastCharacterScan ? Navigation.Speed.Fast : Navigation.Speed.Normal);
 			if (!character.HasValidTalents()) return;
 
-			// Scale down talents due to constellations. This is the last
-			// statement of the method, so its result needs no early return.
+			// Scale down talents due to constellations.
 			if (character.Constellation >= 3)
 			{
 				ApplyConstellationTalentAdjustments(character, name);
 			}
+
+			// Optional fallback: if weapon inventory filter skipped this character's Lv.1-19 weapon,
+			// read the real equipped weapon directly from Character -> Weapons instead of synthesizing a fake 1-star weapon.
+			EquippedWeaponFallback?.Invoke(character);
 		}
 
 		private static void ApplyConstellationTalentAdjustments(Character character, string name)
@@ -1447,7 +1458,22 @@ namespace InventoryKamera
 			bool unknownPair = !unknownCharacter && GenshinProcesor.IsValidCharacter(name) && GenshinProcesor.IsValidElement(element);
 
 			if (unknownCharacter || unknownPair)
+			{
+				if (unknownCharacter && state.UnknownAttempts + 1 >= HeaderScanState.MaxUnknownAttempts)
+				{
+					string autoResolved = Irminsul.IrminsulCharacterHelper.TryIdentifyAndRegisterCustomCharacter(ocrName, element);
+					if (!string.IsNullOrEmpty(autoResolved))
+					{
+						name = autoResolved;
+						state.HeaderMatched = true;
+						state.UnknownName = null;
+						state.UnknownElement = null;
+						state.UnknownAttempts = 0;
+						return;
+					}
+				}
 				TrackRepeatedUnresolvedName(state, ocrName, name, element, headerText, header);
+			}
 			else
 			{
 				state.UnknownName = null;

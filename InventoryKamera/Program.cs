@@ -1,4 +1,4 @@
-﻿using InventoryKamera.ui.main;
+using InventoryKamera.ui.main;
 using NLog;
 using System;
 using System.Windows.Forms;
@@ -12,10 +12,11 @@ namespace InventoryKamera
 		/// The main entry point for the application.
 		/// </summary>
 		[STAThread]
-		private static void Main()
+		private static void Main(string[] args)
 		{
 			Environment.CurrentDirectory = AppDomain.CurrentDomain.BaseDirectory;
 			ConfigureLogging();
+			Irminsul.IrminsulConfig.ParseArgs(args);
             try
             {
 				if (Environment.OSVersion.Version.Major >= 6)

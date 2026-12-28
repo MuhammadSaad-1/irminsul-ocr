@@ -51,7 +51,8 @@ try {
         'run-log-panel-tests.ps1',
         'run-artifact-database-tests.ps1',
         'run-material-quantity-tests.ps1',
-        'run-lookup-update-tests.ps1'
+        'run-lookup-update-tests.ps1',
+        'run-irminsul-tests.ps1'
     )) {
         Write-Host "Running $runner"
         & (Join-Path $PSScriptRoot $runner) -DependencyDirectory $dependencyDirectory -CompilerPath $CompilerPath

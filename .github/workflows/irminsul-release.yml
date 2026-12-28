@@ -1,0 +1,105 @@
+# Copyright (c) 2026 Muhammad Saad (Irminsul-Opt)
+# Licensed under the Apache License, Version 2.0. See LICENSE in the project root.
+
+name: Irminsul-OCR Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v1.3.49-irminsul.1)'
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v1.3.50-irminsul.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build, test, and package Windows x64
+    runs-on: windows-2022
+    timeout-minutes: 25
+    outputs:
+      release_tag: ${{ steps.meta.outputs.tag }}
+      assembly_version: ${{ steps.meta.outputs.assembly_version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Determine release tag and assembly version
+        id: meta
+        shell: pwsh
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $tag = if ($env:INPUT_TAG) { $env:INPUT_TAG.Trim() } else { $env:REF_NAME.Trim() }
+          if ($tag -notmatch '^v([0-9]+\.[0-9]+\.[0-9]+)(?:-[A-Za-z0-9._-]+)?$') {
+            throw "Invalid release tag '$tag'. Expected vX.Y.Z or vX.Y.Z-irminsul.N"
+          }
+          $asmVer = $Matches[1]
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "assembly_version=$asmVer" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Run full CI build and offline unit tests
+        shell: powershell
+        run: .\tests\run-ci.ps1
+
+      - name: Package verified Windows x64 release
+        shell: powershell
+        env:
+          ASM_VERSION: ${{ steps.meta.outputs.assembly_version }}
+        run: .\scripts\build-release.ps1 -Version $env:ASM_VERSION
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: irminsul-ocr-win-x64
+          path: |
+            artifacts/release/InventoryKamera-win-x64.zip
+            artifacts/release/SHA256SUMS.txt
+            artifacts/release/release-metadata.json
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish GitHub Release
+    needs: build-and-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: irminsul-ocr-win-x64
+          path: release-assets
+
+      - name: Verify SHA-256 and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build-and-test.outputs.release_tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum -c SHA256SUMS.txt
+          NOTES="Irminsul-OCR (${RELEASE_TAG}) — Apache 2.0 / MIT fork of rogerioth/Inventory_Kamera with Fullscreen/Windowed restore, pixel-verified scroll dedup, fast character scanning, Traveler/Wanderer auto-detection, direct equipped-weapon fallback, automatic UAC elevation, and localhost auto-upload to Irminsul-Opt."
+          if gh release view "$RELEASE_TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" InventoryKamera-win-x64.zip SHA256SUMS.txt release-metadata.json --repo "$REPO" --clobber
+          else
+            gh release create "$RELEASE_TAG" InventoryKamera-win-x64.zip SHA256SUMS.txt release-metadata.json \
+              --repo "$REPO" \
+              --title "Irminsul-OCR $RELEASE_TAG" \
+              --notes "$NOTES"
+          fi

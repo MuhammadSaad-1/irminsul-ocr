@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -46,11 +46,14 @@ namespace InventoryKamera
 				Logger.Debug("Checking for {0}.exe", processName);
 				if (InitializeProcess(processName, out IntPtr handle))
 				{
-					// Get area and position
+					// Get area and position (restore cleanly if Alt-Tabbed out of Fullscreen)
 					GameWindowHandle = handle;
-					WindowPosition = new Rect();
-					ClientToScreen(handle, ref WindowPosition);
-					GetClientRect(handle, ref WindowSize);
+					if (!Irminsul.IrminsulWindowHelper.RestoreAndWaitForClientRect(handle, out WindowPosition, out WindowSize))
+					{
+						WindowPosition = new Rect();
+						ClientToScreen(handle, ref WindowPosition);
+						GetClientRect(handle, ref WindowSize);
+					}
 					AspectRatio = new Size();
 					
 					try
@@ -358,22 +361,14 @@ namespace InventoryKamera
 					reason = "The initialized game window is unavailable.";
 					return false;
 				}
-				if (GetForegroundWindow() != GameWindowHandle)
+				if (!Irminsul.IrminsulWindowHelper.RestoreAndWaitForClientRect(GameWindowHandle, out var origin, out var client, 1000))
 				{
-					SetForegroundWindow(GameWindowHandle);
-					Wait(80);
+					reason = "The game client area could not be measured.";
+					return false;
 				}
 				if (GetForegroundWindow() != GameWindowHandle)
 				{
 					reason = "Windows did not focus the game window.";
-					return false;
-				}
-				var origin = new Rect();
-				var client = new Rect();
-				if (!ClientToScreen(GameWindowHandle, ref origin) || !GetClientRect(GameWindowHandle, ref client)
-					|| client.Width <= 0 || client.Height <= 0)
-				{
-					reason = "The game client area could not be measured.";
 					return false;
 				}
 				WindowPosition = origin;

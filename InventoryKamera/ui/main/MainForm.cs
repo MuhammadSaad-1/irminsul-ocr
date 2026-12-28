@@ -1,4 +1,4 @@
-﻿using InventoryKamera.ui;
+using InventoryKamera.ui;
 using Microsoft.WindowsAPICodePack.Dialogs;
 using Newtonsoft.Json;
 using NHotkey;
@@ -78,7 +78,7 @@ namespace InventoryKamera
 #endif
             Logger.Info("Inventory Kamera version {0}", version);
 
-            Text = $"Inventory Kamera V{version}";
+            Text = $"Irminsul-OCR (Inventory Kamera V{version})";
 
             UserInterface.Init(new UserInterface.Controls
             {
@@ -556,8 +556,24 @@ namespace InventoryKamera
             string status = ScanStatus(scanAchievements, exportSucceeded, scansComplete, unreadAchievements.Count);
             UserInterface.SetProgramStatus(status, ok: exportSucceeded && scansComplete);
             ReportScanFailures(unreadAchievements);
-            // An export that lacks a part is not offered for upload: it would replace a whole inventory there.
-            if (good != null && !data.Achievements.Cancelled && data.ScanFailures.Count == 0) OpenOptimizerDialog(good);
+            if (good != null && !data.Achievements.Cancelled && data.ScanFailures.Count == 0)
+            {
+                if (Irminsul.IrminsulConfig.UploadUrl != null)
+                {
+                    if (Irminsul.IrminsulConfig.TryUploadGoodJson(good, out string uploadSummary))
+                    {
+                        UserInterface.SetProgramStatus("Uploaded to Irminsul-Opt", ok: true);
+                    }
+                    else if (!string.IsNullOrWhiteSpace(uploadSummary))
+                    {
+                        UserInterface.AddError("    [WARNING] " + uploadSummary);
+                    }
+                }
+                if (!Irminsul.IrminsulConfig.SuppressGenshinOptimizerPrompt)
+                {
+                    OpenOptimizerDialog(good);
+                }
+            }
         }
 
         // Categories that were not read to their end are missing from the export like a failed part.
@@ -652,19 +668,19 @@ namespace InventoryKamera
 
         private void Github_Label_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
         {
-            var projectHome = "https://github.com/rogerioth/Inventory_Kamera/";
+            var projectHome = "https://github.com/MuhammadSaad-1/irminsul-ocr";
             Process.Start(projectHome);
         }
 
         private void Releases_Label_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
         {
-            var releasePage = "https://github.com/rogerioth/Inventory_Kamera/releases/latest";
+            var releasePage = "https://github.com/MuhammadSaad-1/irminsul-ocr/releases/latest";
             Process.Start(releasePage);
         }
 
         private void IssuesPage_Label_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
         {
-            var issuesPage = "https://github.com/rogerioth/Inventory_Kamera/issues";
+            var issuesPage = "https://github.com/MuhammadSaad-1/irminsul-ocr/issues";
             Process.Start(issuesPage);
         }
 

@@ -1,4 +1,4 @@
-﻿using Accord.Imaging;
+using Accord.Imaging;
 using NLog;
 using System;
 using System.Collections.Generic;
@@ -74,7 +74,8 @@ namespace InventoryKamera
                 }
                 Logger.Debug("Finished queuing page of weapons. Scrolling...");
 
-                rowsQueued += rows;
+                int skippedRows = cols > 0 ? first / cols : 0;
+                rowsQueued += Math.Max(1, rows - skippedRows);
 
                 ScrollWeaponPage(rowsQueued, totalRows, rows, ref offset);
                 ++page;

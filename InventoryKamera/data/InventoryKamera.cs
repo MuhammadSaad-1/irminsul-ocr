@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json;
+using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -176,11 +176,12 @@ namespace InventoryKamera
 
 			workerQueue.Enqueue(new OcrImageCollection(null, "END", 0));
 
+			// Wait for weapon/artifact OCR before scanning characters so we know which characters
+			// already have a scanned equipped weapon and only invoke the Character -> Weapons fallback when needed.
+			AwaitEquipmentProcessing();
+
 			if (Properties.Settings.Default.ScanCharacters)
 				ScanCharacterRoster();
-
-			// Wait for Image Processors to finish
-			AwaitEquipmentProcessing();
 
 			if (Properties.Settings.Default.ScanCharacters)
 				AssignScannedEquipment();
@@ -283,6 +284,19 @@ namespace InventoryKamera
 			// Get characters
 			CharacterNavigation.BeginScan();
 			bool characterTalentsCorrected = false;
+			int fallbackWeaponId = Inventory.Weapons.Count + 10000;
+			CharacterScraper.EquippedWeaponFallback = character =>
+			{
+				if (!Properties.Settings.Default.ScanWeapons || !Properties.Settings.Default.EquipWeapons) return;
+				if (equippedWeapons.Any(w => w.EquippedCharacter == character.NameGOOD)) return;
+				Weapon directWeapon = Irminsul.IrminsulCharacterHelper.TryScanCharacterEquippedWeapon(character, ++fallbackWeaponId);
+				if (directWeapon != null)
+				{
+					Inventory.Add(directWeapon);
+					equippedWeapons.Add(directWeapon);
+					UserInterface.IncrementWeaponCount();
+				}
+			};
 			try
 			{
 				CharacterNavigation.OpenCharacterScreen("start character roster scan", true);
@@ -302,7 +316,11 @@ namespace InventoryKamera
 				UserInterface.AddError("    [FAILURE] Character roster scan: " + ex.Message);
 				Logger.Debug(ex, "Character roster scan exception");
 			}
-			finally { CharacterNavigation.EndScan(); }
+			finally
+			{
+				CharacterScraper.EquippedWeaponFallback = null;
+				CharacterNavigation.EndScan();
+			}
 			Navigation.MainMenuScreen();
 			Logger.Info("Finished character roster scan: {0} characters recorded; complete={1}, skipped={2}",
 				Characters.Count, CharacterScanComplete, CharacterScraper.LastSkippedCount);
@@ -612,6 +630,12 @@ namespace InventoryKamera
 		{
 			if (artifact.IsValid())
 			{
+				if (Irminsul.IrminsulScrollTracker.IsScrollBoundaryDuplicate(Inventory.Artifacts, artifact))
+				{
+					Logger.Debug("    Skipped scroll-boundary duplicate artifact #{0}: {1} {2} +{3}",
+						artifact.Id, artifact.SetName, artifact.GearSlot, artifact.Level);
+					return;
+				}
 				UserInterface.IncrementArtifactCount();
 				Inventory.Add(artifact);
 				if (!string.IsNullOrWhiteSpace(artifact.EquippedCharacter))
@@ -746,8 +770,15 @@ namespace InventoryKamera
 				}
 				if (character.Weapon is null)
 				{
-					Inventory.Add(new Weapon(character.WeaponType, character.NameGOOD));
-					Logger.Info("        {0}: no scanned equipped weapon found; assigned the default weapon", character.NameGOOD);
+					if (Irminsul.IrminsulConfig.DisableFakeDefaultWeapons)
+					{
+						Logger.Info("        {0}: no scanned equipped weapon found (fake default 1-star weapon disabled)", character.NameGOOD);
+					}
+					else
+					{
+						Inventory.Add(new Weapon(character.WeaponType, character.NameGOOD));
+						Logger.Info("        {0}: no scanned equipped weapon found; assigned the default weapon", character.NameGOOD);
+					}
 				}
 			}
 		}

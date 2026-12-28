@@ -1,4 +1,4 @@
-﻿using Accord.Imaging;
+using Accord.Imaging;
 using Accord.Imaging.Filters;
 using NLog;
 using System;
@@ -460,7 +460,7 @@ namespace InventoryKamera
                     DetectItemPage(probe, itemPerPage);
                     // Before the grid is drawn on the screenshot for the log: it can cover a card's frame.
                     if (probe.Rectangles != null || prevRect != null)
-                        CompareWithLastPage(screenshot, probe.Rectangles ?? prevRect, probe.Rectangles != null ? probe.Cols : prevColumn);
+                        CompareWithLastPage(screenshot, probe.Rectangles ?? prevRect, probe.Rectangles != null ? probe.Cols : prevColumn, probe.Rectangles != null ? probe.Rows : prevRow);
 
                     if (Properties.Settings.Default.LogScreenshots && probe.Rectangles != null)
                     {
@@ -561,11 +561,12 @@ namespace InventoryKamera
         }
 
         // The grid of the page just located is kept, cell by cell, to be compared with the next one.
-        private void CompareWithLastPage(Bitmap frame, List<Rectangle> rectangles, int cols)
+        private void CompareWithLastPage(Bitmap frame, List<Rectangle> rectangles, int cols, int rows)
         {
             Color[][] cells = SampleCells(frame, rectangles);
             PageDidNotMove = SameCells(lastPageCells, cells);
-            RowsAlreadyCaptured = SelectedRow(frame, rectangles, cols) + 1;
+            // Pixel-verified row-shift detection (fail-inclusive: returns 0 if ambiguous so rows are never silently dropped).
+            RowsAlreadyCaptured = PageDidNotMove ? rows : Irminsul.IrminsulScrollTracker.DetectOverlappingRows(lastPageCells, cells, cols, rows);
             lastPageCells = cells;
         }
 
