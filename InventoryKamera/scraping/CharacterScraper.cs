@@ -1459,7 +1459,7 @@ namespace InventoryKamera
 
 			if (unknownCharacter || unknownPair)
 			{
-				if (unknownCharacter && state.UnknownAttempts + 1 >= HeaderScanState.MaxUnknownAttempts)
+				if (unknownCharacter && state.UnknownAttempts >= 1)
 				{
 					string autoResolved = Irminsul.IrminsulCharacterHelper.TryIdentifyAndRegisterCustomCharacter(ocrName, element);
 					if (!string.IsNullOrEmpty(autoResolved))
@@ -1610,7 +1610,7 @@ namespace InventoryKamera
 			if (pair == null) return false;
 			level = int.Parse(pair.Groups[1].Value, CultureInfo.InvariantCulture);
 			maximum = (int)Math.Round(int.Parse(pair.Groups[2].Value, CultureInfo.InvariantCulture) / 10.0, MidpointRounding.AwayFromZero) * 10;
-			return 1 <= level && level <= maximum;
+			return Irminsul.IrminsulCharacterHelper.IsValidCharacterLevelPair(level, maximum);
 		}
 
 		private static int ScanConstellations(Character character)

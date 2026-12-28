@@ -45,7 +45,6 @@ namespace InventoryKamera
         private static int recoveries, evidenceCount;
         private static string lastProgressIdentity;
         private static Bitmap lastFrame;
-        private static bool fastDetailOpen;
         public static bool IsActive { get; private set; }
         private static bool UseFastNavigation => Irminsul.IrminsulConfig.FastCharacterScan && input is NativeCharacterInput;
 
@@ -58,7 +57,6 @@ namespace InventoryKamera
             readTolerant = tolerantRecognizer ?? CharacterScreenRecognizer.ReadTolerant;
             recoveries = evidenceCount = 0;
             lastProgressIdentity = null;
-            fastDetailOpen = false;
             lastFrame?.Dispose();
             lastFrame = null;
             IsActive = true;
@@ -68,7 +66,6 @@ namespace InventoryKamera
         public static void EndScan()
         {
             IsActive = false;
-            fastDetailOpen = false;
             input = new NativeCharacterInput();
             readScreen = CharacterScreenRecognizer.Read;
             readTolerant = CharacterScreenRecognizer.ReadTolerant;
@@ -257,11 +254,12 @@ namespace InventoryKamera
         {
             if (UseFastNavigation)
             {
-                if (fastDetailOpen)
+                // NEVER press Escape unless the dark detail overlay is positively visible on screen;
+                // pressing Escape on the base Character screen exits to Gameplay/Paimon Menu!
+                if (Irminsul.IrminsulCharacterHelper.IsLiveDetailPanelOpen())
                 {
                     input.PressKey(Navigation.escapeKey);
-                    Navigation.Wait(140);
-                    fastDetailOpen = false;
+                    Irminsul.IrminsulCharacterHelper.WaitForDetailPanelState(false, 450);
                 }
                 return;
             }
@@ -285,15 +283,19 @@ namespace InventoryKamera
             if (UseFastNavigation)
             {
                 ValidateCoordinate(x, y);
-                if (fastDetailOpen)
+                // Clicking another constellation/talent icon while a detail panel is already open
+                // switches directly without sending Escape. Verify the detail panel is open via <1ms pixel check.
+                for (int attempt = 1; attempt <= 2; attempt++)
                 {
-                    input.PressKey(Navigation.escapeKey);
-                    Navigation.Wait(110);
-                    fastDetailOpen = false;
+                    input.Click(x, y);
+                    if (Irminsul.IrminsulCharacterHelper.WaitForDetailPanelState(true, 450))
+                    {
+                        Navigation.Wait(90);
+                        return new CharacterScreenRecognition { State = expectedDetail, White = UiWhite.Neutral };
+                    }
+                    Navigation.Wait(100);
                 }
-                input.Click(x, y);
-                Irminsul.IrminsulCharacterHelper.WaitForRightPaneSettle(130, 300);
-                fastDetailOpen = true;
+                Irminsul.IrminsulCharacterHelper.WaitForRightPaneSettle(150, 320);
                 return new CharacterScreenRecognition { State = expectedDetail, White = UiWhite.Neutral };
             }
             CharacterScreenState basePane = DetailBase(expectedDetail);
@@ -324,14 +326,13 @@ namespace InventoryKamera
             if (UseFastNavigation)
             {
                 ValidateCoordinate(x, y);
-                if (fastDetailOpen)
+                if (Irminsul.IrminsulCharacterHelper.IsLiveDetailPanelOpen())
                 {
                     input.PressKey(Navigation.escapeKey);
-                    Navigation.Wait(110);
-                    fastDetailOpen = false;
+                    Irminsul.IrminsulCharacterHelper.WaitForDetailPanelState(false, 400);
                 }
                 input.Click(x, y);
-                Irminsul.IrminsulCharacterHelper.WaitForRightPaneSettle(140, 320);
+                Irminsul.IrminsulCharacterHelper.WaitForRightPaneSettle(200, 420);
                 return;
             }
             ValidateCoordinate(x, y);
@@ -356,14 +357,13 @@ namespace InventoryKamera
             if (UseFastNavigation)
             {
                 ValidateCoordinate(x, y);
-                if (fastDetailOpen)
+                if (Irminsul.IrminsulCharacterHelper.IsLiveDetailPanelOpen())
                 {
                     input.PressKey(Navigation.escapeKey);
-                    Navigation.Wait(110);
-                    fastDetailOpen = false;
+                    Irminsul.IrminsulCharacterHelper.WaitForDetailPanelState(false, 400);
                 }
                 input.Click(x, y);
-                Irminsul.IrminsulCharacterHelper.WaitForRightPaneSettle(150, 340);
+                Irminsul.IrminsulCharacterHelper.WaitForRightPaneSettle(220, 460);
                 return;
             }
             var current = Require(CharacterScreenState.CharacterMenu, context + " before Next");

@@ -191,12 +191,43 @@ internal static class IrminsulTests
             "Parsed Favonius fields exact");
     }
 
+    private static void TestDetailPanelEdgeAndLevelRange()
+    {
+        // Level ascension band rejects OCR glitch "1 / 90" while accepting valid caps
+        Assert(!IrminsulCharacterHelper.IsValidCharacterLevelPair(1, 90), "1/90 must be rejected");
+        Assert(!IrminsulCharacterHelper.IsValidCharacterLevelPair(50, 90), "50/90 must be rejected");
+        Assert(IrminsulCharacterHelper.IsValidCharacterLevelPair(90, 90), "90/90 valid");
+        Assert(IrminsulCharacterHelper.IsValidCharacterLevelPair(80, 90), "80/90 ascended valid");
+        Assert(IrminsulCharacterHelper.IsValidCharacterLevelPair(1, 20), "1/20 valid");
+        Assert(IrminsulCharacterHelper.IsValidCharacterLevelPair(40, 50), "40/50 ascended valid");
+
+        // Synthetic 1600x900 frames: base cyan character screen (no detail edge) vs dark left overlay panel
+        using (var baseScreen = new Bitmap(1600, 900))
+        using (var detailScreen = new Bitmap(1600, 900))
+        {
+            using (Graphics g = Graphics.FromImage(baseScreen))
+                g.Clear(Color.FromArgb(255, 80, 175, 210));
+            Assert(!IrminsulCharacterHelper.IsDetailPanelOpen(baseScreen),
+                "Base character screen without dark left panel must report closed");
+
+            using (Graphics g = Graphics.FromImage(detailScreen))
+            {
+                g.Clear(Color.FromArgb(255, 80, 175, 210));
+                using (var dark = new SolidBrush(Color.FromArgb(255, 38, 44, 62)))
+                    g.FillRectangle(dark, 0, 0, 450, 900); // ~540/1920 * 1600 = 450px
+            }
+            Assert(IrminsulCharacterHelper.IsDetailPanelOpen(detailScreen),
+                "Dark left detail overlay panel must report open");
+        }
+    }
+
     public static int Main()
     {
         TestLoopbackUploadUrlValidation();
         TestScrollRowShiftAndDedup();
         TestTravelerAndWandererBioDetection();
         TestCharacterScreenWeaponParsing();
+        TestDetailPanelEdgeAndLevelRange();
         Console.WriteLine("IrminsulTests OK ({0} assertions passed)", passed);
         return 0;
     }

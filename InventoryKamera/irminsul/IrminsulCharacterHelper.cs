@@ -104,21 +104,33 @@ namespace InventoryKamera.Irminsul
 
             try
             {
-                // Right-pane bio area on 16:9 Character -> Attributes screen.
+                // Right-pane bio area directly below Details button on 16:9 Character -> Attributes screen.
                 var region = new Rectangle(
-                    x: (int)(0.71 * Navigation.GetWidth()),
-                    y: (int)(0.42 * Navigation.GetHeight()),
-                    width: (int)(0.26 * Navigation.GetWidth()),
-                    height: (int)(0.36 * Navigation.GetHeight()));
+                    x: (int)(0.72 * Navigation.GetWidth()),
+                    y: (int)(0.48 * Navigation.GetHeight()),
+                    width: (int)(0.25 * Navigation.GetWidth()),
+                    height: (int)(0.26 * Navigation.GetHeight()));
 
                 string bioText;
                 using (Bitmap capture = Navigation.CaptureRegion(region))
-                using (Bitmap gray = GenshinProcesor.ConvertToGrayscale(capture))
                 {
-                    Bitmap inverted = gray;
-                    GenshinProcesor.SetInvert(ref inverted);
-                    bioText = GenshinProcesor.AnalyzeText(inverted);
+                    // Raw RGB with SparseText matches CharacterScreenRecognizer.ReadRawText,
+                    // which reliably reads white bio text over bright Cryo/Geo backgrounds.
+                    bioText = GenshinProcesor.AnalyzeText(capture, Tesseract.PageSegMode.SparseText);
+                    if (string.IsNullOrEmpty(IdentifyCustomCharacterFromBio(bioText)))
+                    {
+                        using (Bitmap gray = GenshinProcesor.ConvertToGrayscale(capture))
+                        {
+                            Bitmap inverted = gray;
+                            GenshinProcesor.SetInvert(ref inverted);
+                            string invText = GenshinProcesor.AnalyzeText(inverted, Tesseract.PageSegMode.SparseText);
+                            if (!string.IsNullOrWhiteSpace(invText)) bioText = bioText + "\n" + invText;
+                        }
+                    }
                 }
+
+                Logger.Debug("Bio fallback OCR for '{0}' ({1}): '{2}'",
+                    rawOcrName, element, (bioText ?? string.Empty).Replace("\r", "").Replace("\n", " | "));
 
                 string matched = IdentifyCustomCharacterFromBio(bioText);
                 if (matched == "Traveler")
@@ -141,6 +153,92 @@ namespace InventoryKamera.Irminsul
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Pure <1ms pixel check (zero Tesseract OCR) for whether the dark Constellation or Talent
+        /// detail overlay panel is currently open on the left side of the Character screen.
+        /// Prevents fast navigation from ever sending Escape when no detail overlay is open.
+        /// </summary>
+        public static bool IsDetailPanelOpen(Bitmap frame)
+        {
+            if (frame == null || frame.Width < 640 || frame.Height < 360) return false;
+            int offset = Math.Max(2, (int)Math.Round(3.0 * frame.Width / 1920.0));
+            for (int refX = 490; refX <= 590; refX += 5)
+            {
+                int x = (int)Math.Round(refX * frame.Width / 1920.0);
+                int matches = 0;
+                int samples = 0;
+                for (int refY = 60; refY <= 920; refY += 45)
+                {
+                    int y = (int)Math.Round(refY * frame.Height / 1080.0);
+                    if (x - offset < 0 || x + offset >= frame.Width || y >= frame.Height) continue;
+                    Color left = frame.GetPixel(x - offset, y);
+                    Color right = frame.GetPixel(x + offset, y);
+                    int leftMax = Math.Max(left.R, Math.Max(left.G, left.B));
+                    int diff = Math.Abs(left.R - right.R) + Math.Abs(left.G - right.G) + Math.Abs(left.B - right.B);
+                    if (leftMax < 185 && diff >= 15) matches++;
+                    samples++;
+                }
+                if (samples >= 12 && matches * 2 >= samples) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Captures the live game window and checks whether a Constellation/Talent detail panel is open.
+        /// </summary>
+        internal static bool IsLiveDetailPanelOpen()
+        {
+            try
+            {
+                using (Bitmap frame = Navigation.CaptureWindow())
+                {
+                    return IsDetailPanelOpen(frame);
+                }
+            }
+            catch (ThreadAbortException) { throw; }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Polls <see cref="IsLiveDetailPanelOpen"/> every 40ms until it matches <paramref name="expectedOpen"/>
+        /// or <paramref name="timeoutMs"/> elapses.
+        /// </summary>
+        internal static bool WaitForDetailPanelState(bool expectedOpen, int timeoutMs = 500)
+        {
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds <= timeoutMs)
+            {
+                if (IsLiveDetailPanelOpen() == expectedOpen) return true;
+                Thread.Sleep(40);
+            }
+            return IsLiveDetailPanelOpen() == expectedOpen;
+        }
+
+        /// <summary>
+        /// Validates that a character's level falls within Genshin's legal ascension band for its max level cap.
+        /// Rejects OCR glitches such as "90 1/90" -> (1, 90) so ScanLevel retries immediately.
+        /// </summary>
+        public static bool IsValidCharacterLevelPair(int level, int maximum)
+        {
+            int minLevel;
+            switch (maximum)
+            {
+                case 20: minLevel = 1; break;
+                case 40: minLevel = 20; break;
+                case 50: minLevel = 40; break;
+                case 60: minLevel = 50; break;
+                case 70: minLevel = 60; break;
+                case 80: minLevel = 70; break;
+                case 90: minLevel = 80; break;
+                case 100: minLevel = 90; break;
+                default: return false;
+            }
+            return level >= minLevel && level <= maximum;
         }
 
         /// <summary>
