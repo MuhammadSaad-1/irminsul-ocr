@@ -72,6 +72,7 @@ namespace InventoryKamera
 			// The character this slot holds that the character data does not list, told of
 			// already where its header was read.
 			internal string Unlisted;
+			internal bool UnlistedIsNonCombat;
 
 			// True when RosterTotal is the best observed count rather than a
 			// wrap-verified cycle, e.g. the counting traversal was interrupted
@@ -165,6 +166,7 @@ namespace InventoryKamera
 				omittedAfterNavigationFailure = false;
 				currentIdentity = identityCheckpoint;
 				context.Unlisted = ex.DisplayName;
+				context.UnlistedIsNonCombat = ex.IsNonCombatAvatar;
 				return new Character();
 			}
 			catch (Exception ex)
@@ -218,9 +220,18 @@ namespace InventoryKamera
 				// A character the data does not list is a gap in the data, not a character read
 				// wrongly: it was told of once, and is skipped under the name its header gave.
 				string unlisted = context.Unlisted;
+				bool nonCombat = context.UnlistedIsNonCombat;
 				context.Unlisted = null;
-				RecordSkippedIdentity(unlisted);
-				Logger.Info("    Skipped character at position {0}: {1} is not in the character data", context.Viewed + 1, unlisted);
+				context.UnlistedIsNonCombat = false;
+				if (nonCombat)
+				{
+					Logger.Info("    Skipped non-combat avatar at position {0}: {1}", context.Viewed + 1, unlisted);
+				}
+				else
+				{
+					RecordSkippedIdentity(unlisted);
+					Logger.Info("    Skipped character at position {0}: {1} is not in the character data", context.Viewed + 1, unlisted);
+				}
 				return;
 			}
 			if (character.IsValid())
@@ -1468,6 +1479,11 @@ namespace InventoryKamera
 				if (unknownCharacter && state.UnknownAttempts >= 1)
 				{
 					string autoResolved = Irminsul.IrminsulCharacterHelper.TryIdentifyAndRegisterCustomCharacter(ocrName, element);
+					if (autoResolved == Irminsul.IrminsulCharacterHelper.NonCombatAvatarSentinel)
+					{
+						string disp = char.ToUpperInvariant(ocrName[0]) + ocrName.Substring(1) + " (" + element + ")";
+						throw new UnlistedCharacterException(disp, isNonCombatAvatar: true);
+					}
 					if (!string.IsNullOrEmpty(autoResolved))
 					{
 						name = autoResolved;
@@ -1795,11 +1811,13 @@ namespace InventoryKamera
 	{
 		/// <summary>The name and element the header gave, as a reader knows the character.</summary>
 		public string DisplayName { get; }
+		public bool IsNonCombatAvatar { get; }
 
-		public UnlistedCharacterException(string displayName)
+		public UnlistedCharacterException(string displayName, bool isNonCombatAvatar = false)
 			: base(displayName + " is not in the character data")
 		{
 			DisplayName = displayName;
+			IsNonCombatAvatar = isNonCombatAvatar;
 		}
 	}
 }

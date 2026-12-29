@@ -292,9 +292,25 @@ namespace InventoryKamera
 				Weapon directWeapon = Irminsul.IrminsulCharacterHelper.TryScanCharacterEquippedWeapon(character, ++fallbackWeaponId);
 				if (directWeapon != null)
 				{
-					Inventory.Add(directWeapon);
-					equippedWeapons.Add(directWeapon);
-					UserInterface.IncrementWeaponCount();
+					// Reuse an unequipped matching weapon already scanned from the bag (e.g. Traveler's weapon
+					// before Traveler's custom name was discovered) instead of adding a duplicate entry.
+					Weapon existingUnequipped = Inventory.Weapons.FirstOrDefault(w =>
+						string.IsNullOrWhiteSpace(w.EquippedCharacter)
+						&& w.Name == directWeapon.Name
+						&& w.Level == directWeapon.Level
+						&& w.AscensionLevel == directWeapon.AscensionLevel
+						&& w.RefinementLevel == directWeapon.RefinementLevel);
+					if (existingUnequipped != null)
+					{
+						existingUnequipped.EquippedCharacter = character.NameGOOD;
+						equippedWeapons.Add(existingUnequipped);
+					}
+					else
+					{
+						Inventory.Add(directWeapon);
+						equippedWeapons.Add(directWeapon);
+						UserInterface.IncrementWeaponCount();
+					}
 				}
 			};
 			try

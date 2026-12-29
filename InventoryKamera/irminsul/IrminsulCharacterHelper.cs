@@ -72,9 +72,27 @@ namespace InventoryKamera.Irminsul
             "peregrinus"
         };
 
+        private static readonly string[] NonCombatAvatarBioMarkers =
+        {
+            "manekin",
+            "manekina",
+            "mannequin",
+            "miliastra wonderland",
+            "miliastra",
+            "pseudonym octavia",
+            "octavia",
+            "witch who uses",
+            "mysteries sealed",
+            "gifted at exploring"
+        };
+
+        /// <summary>Sentinel returned when a roster slot is a non-combat avatar (e.g., Miliastra Mannequin).</summary>
+        public const string NonCombatAvatarSentinel = "__NonCombatAvatar__";
+
         /// <summary>
-        /// Pure zero-training identification of custom-named Traveler or Wanderer using invariant
-        /// Attributes bio text and/or Constellation title. Returns "Traveler", "Wanderer", or null.
+        /// Pure zero-training identification of custom-named Traveler, Wanderer, or non-combat Mannequin
+        /// using invariant Attributes bio text and/or Constellation title.
+        /// Returns "Traveler", "Wanderer", <see cref="NonCombatAvatarSentinel"/>, or null.
         /// </summary>
         public static string IdentifyCustomCharacterFromBio(string attributesRightPaneText, string constellationTitleText = null)
         {
@@ -90,6 +108,10 @@ namespace InventoryKamera.Irminsul
                 for (int i = 0; i < WandererBioMarkers.Length; i++)
                 {
                     if (bio.Contains(WandererBioMarkers[i])) return "Wanderer";
+                }
+                for (int i = 0; i < NonCombatAvatarBioMarkers.Length; i++)
+                {
+                    if (bio.Contains(NonCombatAvatarBioMarkers[i])) return NonCombatAvatarSentinel;
                 }
             }
 
@@ -134,28 +156,50 @@ namespace InventoryKamera.Irminsul
                     width: (int)(0.25 * Navigation.GetWidth()),
                     height: (int)(0.26 * Navigation.GetHeight()));
 
-                string bioText;
-                using (Bitmap capture = Navigation.CaptureRegion(region))
+                string lastBioText = string.Empty;
+                string matched = null;
+
+                // Up to 2 captures (180ms apart) so moving elemental sparkles clear off the bio text.
+                for (int frameAttempt = 1; frameAttempt <= 2 && matched == null; frameAttempt++)
                 {
-                    // Raw RGB with SparseText matches CharacterScreenRecognizer.ReadRawText,
-                    // which reliably reads white bio text over bright Cryo/Geo backgrounds.
-                    bioText = GenshinProcesor.AnalyzeText(capture, Tesseract.PageSegMode.SparseText);
-                    if (string.IsNullOrEmpty(IdentifyCustomCharacterFromBio(bioText)))
+                    if (frameAttempt > 1) Navigation.Wait(180);
+
+                    using (Bitmap capture = Navigation.CaptureRegion(region))
                     {
-                        using (Bitmap gray = GenshinProcesor.ConvertToGrayscale(capture))
+                        // Pass 1: Raw RGB SparseText (reads white text over bright elemental backgrounds).
+                        string rawText = GenshinProcesor.AnalyzeText(capture, Tesseract.PageSegMode.SparseText);
+                        if (!string.IsNullOrWhiteSpace(rawText)) lastBioText = rawText;
+                        matched = IdentifyCustomCharacterFromBio(rawText);
+
+                        // Pass 2: 2x upscaled raw RGB SparseText (handles smaller windowed resolutions).
+                        if (matched == null)
                         {
-                            Bitmap inverted = gray;
-                            GenshinProcesor.SetInvert(ref inverted);
-                            string invText = GenshinProcesor.AnalyzeText(inverted, Tesseract.PageSegMode.SparseText);
-                            if (!string.IsNullOrWhiteSpace(invText)) bioText = bioText + "\n" + invText;
+                            using (Bitmap scaled = GenshinProcesor.ResizeImage(capture, capture.Width * 2, capture.Height * 2))
+                            {
+                                string scaledText = GenshinProcesor.AnalyzeText(scaled, Tesseract.PageSegMode.SparseText);
+                                if (!string.IsNullOrWhiteSpace(scaledText)) lastBioText = scaledText;
+                                matched = IdentifyCustomCharacterFromBio(scaledText);
+                            }
+                        }
+
+                        // Pass 3: Inverted grayscale SparseText (recovers contrast on very bright white/Anemo/Geo panes).
+                        if (matched == null)
+                        {
+                            using (Bitmap gray = GenshinProcesor.ConvertToGrayscale(capture))
+                            {
+                                Bitmap inverted = gray;
+                                GenshinProcesor.SetInvert(ref inverted);
+                                string invText = GenshinProcesor.AnalyzeText(inverted, Tesseract.PageSegMode.SparseText);
+                                if (!string.IsNullOrWhiteSpace(invText)) lastBioText = lastBioText + "\n" + invText;
+                                matched = IdentifyCustomCharacterFromBio(invText);
+                            }
                         }
                     }
                 }
 
                 Logger.Debug("Bio fallback OCR for '{0}' ({1}): '{2}'",
-                    rawOcrName, element, (bioText ?? string.Empty).Replace("\r", "").Replace("\n", " | "));
+                    rawOcrName, element, (lastBioText ?? string.Empty).Replace("\r", "").Replace("\n", " | "));
 
-                string matched = IdentifyCustomCharacterFromBio(bioText);
                 if (matched == "Traveler")
                 {
                     Logger.Info("Auto-detected custom Traveler name '{0}' ({1}) via invariant Attributes bio.", rawOcrName, element);
@@ -167,6 +211,11 @@ namespace InventoryKamera.Irminsul
                     Logger.Info("Auto-detected custom Wanderer name '{0}' ({1}) via invariant Attributes bio.", rawOcrName, element);
                     GenshinProcesor.UpdateCharacterName("wanderer", rawOcrName);
                     return "Wanderer";
+                }
+                if (matched == NonCombatAvatarSentinel)
+                {
+                    Logger.Info("Identified non-combat Mannequin avatar '{0}' ({1}) via invariant Attributes bio; skipping without partial penalty.", rawOcrName, element);
+                    return NonCombatAvatarSentinel;
                 }
             }
             catch (ThreadAbortException) { throw; }
@@ -783,17 +832,18 @@ namespace InventoryKamera.Irminsul
                 refinement = parsedRef;
             }
 
-            // 3. Resolve weapon name from top lines (joining first two lines handles 2-line titles)
+            // 3. Resolve weapon name from lines (joining adjacent lines handles 2-line titles,
+            // and scanning up to 8 lines tolerates header/weapon-type lines above or below the title).
             var candidates = new List<string>();
-            int topLimit = Math.Min(4, lines.Length);
+            int topLimit = Math.Min(8, lines.Length);
             for (int i = 0; i < topLimit; i++)
             {
                 string cleaned = Regex.Replace(lines[i], @"[\W_]", string.Empty, RegexOptions.None, RegexTimeouts.RegexTimeout).ToLowerInvariant();
-                if (cleaned.Length >= 3) candidates.Add(cleaned);
+                if (cleaned.Length >= 4) candidates.Add(cleaned);
                 if (i + 1 < topLimit)
                 {
                     string joined = Regex.Replace(lines[i] + lines[i + 1], @"[\W_]", string.Empty, RegexOptions.None, RegexTimeouts.RegexTimeout).ToLowerInvariant();
-                    if (joined.Length >= 5) candidates.Add(joined);
+                    if (joined.Length >= 6) candidates.Add(joined);
                 }
             }
 
@@ -809,6 +859,8 @@ namespace InventoryKamera.Irminsul
 
             return !string.IsNullOrWhiteSpace(weaponKey) && level >= 1;
         }
+
+        private static bool savedWeaponFallbackSample;
 
         /// <summary>
         /// Fallback scanner invoked on the live Character screen only when a character had no equipped weapon
@@ -843,31 +895,79 @@ namespace InventoryKamera.Irminsul
                 }
 
                 var panelRegion = new Rectangle(
-                    x: (int)(0.71 * Navigation.GetWidth()),
+                    x: (int)(0.70 * Navigation.GetWidth()),
                     y: (int)(0.08 * Navigation.GetHeight()),
-                    width: (int)(0.26 * Navigation.GetWidth()),
-                    height: (int)(0.42 * Navigation.GetHeight()));
+                    width: (int)(0.28 * Navigation.GetWidth()),
+                    height: (int)(0.54 * Navigation.GetHeight()));
 
-                string panelText;
+                string panelText = string.Empty;
                 int rarity = 3;
-                using (Bitmap panel = Navigation.CaptureRegion(panelRegion))
+                string weaponKey = null;
+                int level = -1;
+                bool ascended = false;
+                int refinement = 1;
+                bool parsed = false;
+
+                // Up to 2 captures (220ms apart) so floating star/sparkle particles drift off the weapon title.
+                for (int frameAttempt = 1; frameAttempt <= 2 && !parsed; frameAttempt++)
                 {
-                    using (Bitmap gray = GenshinProcesor.ConvertToGrayscale(panel))
+                    if (frameAttempt > 1) Navigation.Wait(220);
+
+                    using (Bitmap panel = Navigation.CaptureRegion(panelRegion))
                     {
-                        Bitmap inv = gray;
-                        GenshinProcesor.SetInvert(ref inv);
-                        panelText = GenshinProcesor.AnalyzeText(inv);
+                        // Pass 1: Raw RGB SparseText (reads white text over bright elemental backgrounds).
+                        string rawText = GenshinProcesor.AnalyzeText(panel, Tesseract.PageSegMode.SparseText);
+                        if (!string.IsNullOrWhiteSpace(rawText)) panelText = rawText;
+                        parsed = ParseCharacterScreenWeaponText(rawText, s => GenshinProcesor.FindClosestWeapon(s),
+                            out weaponKey, out level, out ascended, out refinement);
+
+                        // Pass 2: 2x upscaled raw RGB SparseText for smaller windowed resolutions (e.g. 1600x900).
+                        if (!parsed)
+                        {
+                            using (Bitmap scaled = GenshinProcesor.ResizeImage(panel, panel.Width * 2, panel.Height * 2))
+                            {
+                                string scaledText = GenshinProcesor.AnalyzeText(scaled, Tesseract.PageSegMode.SparseText);
+                                if (!string.IsNullOrWhiteSpace(scaledText))
+                                {
+                                    panelText = scaledText;
+                                    parsed = ParseCharacterScreenWeaponText(scaledText, s => GenshinProcesor.FindClosestWeapon(s),
+                                        out weaponKey, out level, out ascended, out refinement);
+                                }
+                            }
+                        }
+
+                        // Pass 3: Inverted grayscale SparseText (recovers white text on bright Pyro/Anemo/Geo panels).
+                        if (!parsed)
+                        {
+                            using (Bitmap gray = GenshinProcesor.ConvertToGrayscale(panel))
+                            {
+                                Bitmap inverted = gray;
+                                GenshinProcesor.SetInvert(ref inverted);
+                                string invText = GenshinProcesor.AnalyzeText(inverted, Tesseract.PageSegMode.SparseText);
+                                if (!string.IsNullOrWhiteSpace(invText))
+                                {
+                                    panelText = invText;
+                                    parsed = ParseCharacterScreenWeaponText(invText, s => GenshinProcesor.FindClosestWeapon(s),
+                                        out weaponKey, out level, out ascended, out refinement);
+                                }
+                            }
+                        }
+
+                        if (!parsed && frameAttempt == 2 && !savedWeaponFallbackSample)
+                        {
+                            savedWeaponFallbackSample = true;
+                            try
+                            {
+                                System.IO.Directory.CreateDirectory("./logging/characters");
+                                panel.Save("./logging/characters/weapon_fallback_sample.png");
+                            }
+                            catch { }
+                        }
                     }
                 }
 
-                string weaponKey;
-                int level;
-                bool ascended;
-                int refinement;
-                if (ParseCharacterScreenWeaponText(panelText, s => GenshinProcesor.FindClosestWeapon(s),
-                    out weaponKey, out level, out ascended, out refinement))
+                if (parsed)
                 {
-                    // Return valid weapon with actual equipped character (rarity 3..5 valid; kqmsim uses key+level+refine).
                     var w = new Weapon(weaponKey, level, ascended, refinement, false, character.NameGOOD, nextWeaponId, rarity);
                     if (w.IsValid())
                     {

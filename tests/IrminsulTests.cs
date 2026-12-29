@@ -160,8 +160,12 @@ internal static class IrminsulTests
             "Wanderer bio must resolve to Wanderer");
         Assert(IrminsulCharacterHelper.IdentifyCustomCharacterFromBio(null, "Peregrinus") == "Wanderer",
             "Peregrinus constellation must resolve to Wanderer");
-        Assert(IrminsulCharacterHelper.IdentifyCustomCharacterFromBio("A mysterious mannequin from Miliastra Wonderland.") == null,
-            "Mannequin bio must not match Traveler or Wanderer");
+        Assert(IrminsulCharacterHelper.IdentifyCustomCharacterFromBio("A Manekin gifted to you and Paimon by a witch who uses the pseudonym \"Octavia.\" Exploring Miliastra Wonderland.") == IrminsulCharacterHelper.NonCombatAvatarSentinel,
+            "Mannequin bio must resolve to NonCombatAvatarSentinel");
+        Assert(IrminsulCharacterHelper.IdentifyCustomCharacterFromBio("A Manekina gifted to explore the mysteries sealed within.") == IrminsulCharacterHelper.NonCombatAvatarSentinel,
+            "Manekina bio must resolve to NonCombatAvatarSentinel regardless of custom name");
+        Assert(IrminsulCharacterHelper.IdentifyCustomCharacterFromBio("A knight of Favonius patrolling Mondstadt.") == null,
+            "Regular character bio must return null");
     }
 
     private static void TestCharacterScreenWeaponParsing()
