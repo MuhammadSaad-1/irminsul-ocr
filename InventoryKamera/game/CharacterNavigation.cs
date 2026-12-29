@@ -256,11 +256,10 @@ namespace InventoryKamera
             {
                 // NEVER press Escape unless the dark detail overlay is positively visible on screen;
                 // pressing Escape on the base Character screen exits to Gameplay/Paimon Menu!
-                if (Irminsul.IrminsulCharacterHelper.IsLiveDetailPanelOpen())
-                {
-                    input.PressKey(Navigation.escapeKey);
-                    Irminsul.IrminsulCharacterHelper.WaitForDetailPanelState(false, 450);
-                }
+                Irminsul.IrminsulCharacterHelper.FastCloseDetail(
+                    capture: input.Capture,
+                    pressEscape: () => input.PressKey(Navigation.escapeKey),
+                    sleep: Navigation.Wait);
                 return;
             }
             CharacterScreenState basePane = DetailBase(expectedDetail);
@@ -283,28 +282,36 @@ namespace InventoryKamera
             if (UseFastNavigation)
             {
                 ValidateCoordinate(x, y);
-                // Clicking another constellation/talent icon while a detail panel is already open
-                // switches directly without sending Escape. Verify the detail panel is open via <1ms pixel check.
-                for (int attempt = 1; attempt <= 2; attempt++)
-                {
-                    input.Click(x, y);
-                    if (Irminsul.IrminsulCharacterHelper.WaitForDetailPanelState(true, 450))
+                CharacterScreenState basePane = DetailBase(expectedDetail);
+                CharacterScreenRecognition fallbackState = null;
+                UiWhite uiWhite;
+                bool opened = Irminsul.IrminsulCharacterHelper.FastClickDetail(
+                    ToSidebarTab(basePane),
+                    capture: input.Capture,
+                    click: () => input.Click(x, y),
+                    sleep: Navigation.Wait,
+                    detectedWhite: out uiWhite,
+                    verifyFallback: () =>
                     {
-                        Navigation.Wait(90);
-                        return new CharacterScreenRecognition { State = expectedDetail, White = UiWhite.Neutral };
-                    }
-                    Navigation.Wait(100);
+                        fallbackState = ReadFastFallback(context + " fast detail fallback", expectedDetail);
+                        return fallbackState.State == expectedDetail;
+                    });
+                if (!opened)
+                {
+                    if (fallbackState == null)
+                        fallbackState = ReadFastFallback(context + " fast detail failure", expectedDetail);
+                    throw Failure(context, fallbackState, "The " + expectedDetail + " overlay did not open during fast navigation.");
                 }
-                Irminsul.IrminsulCharacterHelper.WaitForRightPaneSettle(150, 320);
-                return new CharacterScreenRecognition { State = expectedDetail, White = UiWhite.Neutral };
+                if (fallbackState != null && fallbackState.State == expectedDetail) return fallbackState;
+                return new CharacterScreenRecognition { State = expectedDetail, White = uiWhite };
             }
-            CharacterScreenState basePane = DetailBase(expectedDetail);
+            CharacterScreenState basePaneStrict = DetailBase(expectedDetail);
             ValidateCoordinate(x, y);
             // The body always returns or throws by the second attempt.
             for (int attempt = 1; attempt <= 2; attempt++)
             {
-                var before = Verify(context + " before detail click", state => state.State == basePane || state.State == expectedDetail,
-                    "Expected the verified " + basePane + " pane or its detail overlay.", CharacterScreenState.CharacterMenu);
+                var before = Verify(context + " before detail click", state => state.State == basePaneStrict || state.State == expectedDetail,
+                    "Expected the verified " + basePaneStrict + " pane or its detail overlay.", CharacterScreenState.CharacterMenu);
                 // A detail overlay remaining visible does not prove that a click
                 // selected the next talent/constellation. Reopen from the base
                 // pane so the verified transition cannot accept stale content.
@@ -314,9 +321,9 @@ namespace InventoryKamera
                 input.Wait(500);
                 if (TryVerify(context + " after detail click", state => state.State == expectedDetail,
                     expectedDetail.ToString(), out var current, expectedDetail)) return current;
-                if (attempt >= 2 || current.State != basePane)
+                if (attempt >= 2 || current.State != basePaneStrict)
                     throw Failure(context, current, "The " + expectedDetail + " overlay did not open after a verified click.");
-                Logger.Warn("Detail click did not open {0} during {1}; verified {2} is still visible, retrying once", expectedDetail, context, basePane);
+                Logger.Warn("Detail click did not open {0} during {1}; verified {2} is still visible, retrying once", expectedDetail, context, basePaneStrict);
             }
             throw new InvalidOperationException("A detail click returns or throws by its second attempt.");
         }
@@ -326,13 +333,25 @@ namespace InventoryKamera
             if (UseFastNavigation)
             {
                 ValidateCoordinate(x, y);
-                if (Irminsul.IrminsulCharacterHelper.IsLiveDetailPanelOpen())
+                CharacterScreenRecognition fallbackState = null;
+                bool selected = Irminsul.IrminsulCharacterHelper.FastSelectSidebarTab(
+                    ToSidebarTab(pane),
+                    capture: input.Capture,
+                    click: () => input.Click(x, y),
+                    pressEscape: () => input.PressKey(Navigation.escapeKey),
+                    parkCursor: ParkNativeCursor,
+                    sleep: Navigation.Wait,
+                    verifyFallback: () =>
+                    {
+                        fallbackState = ReadFastFallback(context + " fast pane fallback", pane);
+                        return fallbackState.State == pane;
+                    });
+                if (!selected)
                 {
-                    input.PressKey(Navigation.escapeKey);
-                    Irminsul.IrminsulCharacterHelper.WaitForDetailPanelState(false, 400);
+                    if (fallbackState == null)
+                        fallbackState = ReadFastFallback(context + " fast pane failure", pane);
+                    throw Failure(context, fallbackState, "The " + pane + " pane did not become active during fast navigation.");
                 }
-                input.Click(x, y);
-                Irminsul.IrminsulCharacterHelper.WaitForRightPaneSettle(200, 420);
                 return;
             }
             ValidateCoordinate(x, y);
@@ -357,13 +376,11 @@ namespace InventoryKamera
             if (UseFastNavigation)
             {
                 ValidateCoordinate(x, y);
-                if (Irminsul.IrminsulCharacterHelper.IsLiveDetailPanelOpen())
-                {
-                    input.PressKey(Navigation.escapeKey);
-                    Irminsul.IrminsulCharacterHelper.WaitForDetailPanelState(false, 400);
-                }
-                input.Click(x, y);
-                Irminsul.IrminsulCharacterHelper.WaitForRightPaneSettle(220, 460);
+                Irminsul.IrminsulCharacterHelper.FastNextCharacter(
+                    capture: input.Capture,
+                    click: () => input.Click(x, y),
+                    pressEscape: () => input.PressKey(Navigation.escapeKey),
+                    sleep: Navigation.Wait);
                 return;
             }
             var current = Require(CharacterScreenState.CharacterMenu, context + " before Next");
@@ -373,6 +390,32 @@ namespace InventoryKamera
             input.Click(x, y);
             input.Wait(450);
             Require(CharacterScreenState.CharacterMenu, context + " after Next");
+        }
+
+        private static Irminsul.CharacterSidebarTab ToSidebarTab(CharacterScreenState pane)
+        {
+            if (pane == CharacterScreenState.Attributes) return Irminsul.CharacterSidebarTab.Attributes;
+            if (pane == CharacterScreenState.Constellation) return Irminsul.CharacterSidebarTab.Constellation;
+            if (pane == CharacterScreenState.Talents) return Irminsul.CharacterSidebarTab.Talents;
+            return Irminsul.CharacterSidebarTab.None;
+        }
+
+        private static void ParkNativeCursor()
+        {
+            Navigation.SetCursor((int)(.975 * Navigation.GetWidth()), (int)(.965 * Navigation.GetHeight()));
+        }
+
+        private static CharacterScreenRecognition ReadFastFallback(string context, CharacterScreenState expected)
+        {
+            var strict = Read(context);
+            if (strict.State == expected) return strict;
+            if ((strict.State == CharacterScreenState.Unknown || strict.State == CharacterScreenState.CharacterMenu)
+                && SupportsTolerantDetection(expected))
+            {
+                var relaxed = ReadTolerant(context, expected, strict);
+                if (relaxed.State == expected) return relaxed;
+            }
+            return strict;
         }
 
         private static CharacterScreenState DetailBase(CharacterScreenState detail)
@@ -622,7 +665,7 @@ namespace InventoryKamera
                     throw new CharacterNavigationException("moving character cursor", CharacterScreenState.Unknown, null, "The cursor could not reach the game.");
                 Navigation.Wait(80);
                 EnsureFocus();
-                Navigation.Click();
+                Navigation.ClickHeld(25);
             }
             public void PressKey(VirtualKeyCode key) { EnsureFocus(); Navigation.sim.Keyboard.KeyPress(key); }
             public void Wait(int milliseconds)

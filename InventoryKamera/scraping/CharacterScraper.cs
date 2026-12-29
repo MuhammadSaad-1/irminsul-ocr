@@ -1430,6 +1430,12 @@ namespace InventoryKamera
 					string identity = CharacterIdentity(name, element, ocrName);
 					if (identity != null) checkpoint?.Invoke(identity);
 					TrackUnresolvedHeaderName(state, ref name, ref element, ocrName, headerText, bm);
+					if (state.HeaderMatched)
+					{
+						string resolvedIdentity = CharacterIdentity(name, element, ocrName);
+						if (resolvedIdentity != null && resolvedIdentity != identity)
+							checkpoint?.Invoke(resolvedIdentity);
+					}
 					HeaderReadOutcome outcome = ResolveHeaderReadOutcome(state, ref name, ref element, headerText, bm, attempts);
 					if (outcome != HeaderReadOutcome.Retry)
 						return;

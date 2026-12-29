@@ -461,6 +461,22 @@ namespace InventoryKamera
 				sim.Mouse.LeftButtonClick();
 		}
 
+		internal static void ClickHeld(int holdMs = 25)
+		{
+			if (SystemInformation.MouseButtonsSwapped)
+			{
+				sim.Mouse.RightButtonDown();
+				Wait(holdMs);
+				sim.Mouse.RightButtonUp();
+			}
+			else
+			{
+				sim.Mouse.LeftButtonDown();
+				Wait(holdMs);
+				sim.Mouse.LeftButtonUp();
+			}
+		}
+
 		public static void Click(int x, int y)
 		{
 			SetCursor(x, y);

@@ -46,6 +46,22 @@ namespace InventoryKamera.Irminsul
             client = new Rect();
             if (handle == IntPtr.Zero) return false;
 
+            // Fast path: already visible and foreground, so avoid poking ShowWindow/SetForegroundWindow before clicks.
+            if (!IsIconic(handle) && GetForegroundWindow() == handle)
+            {
+                var quickOrigin = new Rect();
+                var quickClient = new Rect();
+                if (ClientToScreen(handle, ref quickOrigin)
+                    && GetClientRect(handle, ref quickClient)
+                    && quickClient.Width > 0
+                    && quickClient.Height > 0)
+                {
+                    origin = quickOrigin;
+                    client = quickClient;
+                    return true;
+                }
+            }
+
             if (IsIconic(handle))
             {
                 Logger.Info("Game window is minimized (e.g. Fullscreen after Alt-Tab); restoring...");
